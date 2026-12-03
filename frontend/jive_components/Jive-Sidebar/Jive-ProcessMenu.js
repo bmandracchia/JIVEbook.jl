@@ -311,14 +311,6 @@ end`)
 // WATERSHED SEGMENTATION
 ////////////////////////
 
-////////////////////////
-// WATERSHED SEGMENTATION
-////////////////////////
-
-////////////////////////
-// WATERSHED SEGMENTATION
-////////////////////////
-
 createMenuItem("Watershed Segmentation", async function () {
 
     const sel_im = getVarName("ws_im");
