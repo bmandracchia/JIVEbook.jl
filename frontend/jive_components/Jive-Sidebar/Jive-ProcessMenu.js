@@ -527,6 +527,383 @@ end
 
 }),
 
+
+////////////////////////
+// WATERSHED SEGMENTATION - OURS
+////////////////////////
+
+createMenuItem("Watershed Segmentation (Ours)", async function () {
+
+    // -----------------------------
+    // Variables
+    // -----------------------------
+
+    const sel_im = getVarName("ws_im");
+
+    const ws_sigma = getVarName("ws_sigma");
+    const ws_tol = getVarName("ws_tol");
+    const ws_min_area = getVarName("ws_min_area");
+
+    const ws_mode = getVarName("ws_mode");
+    const ws_window = getVarName("ws_window");
+
+    const ws_use_mask = getVarName("ws_use_mask");
+    const ws_mask = getVarName("ws_mask");
+
+    const ws_use_th = getVarName("ws_use_th");
+    const ws_th = getVarName("ws_th");
+
+    const ws_output_name = getVarName("ws_output_name");
+
+    const ws_key = getVarName("ws_key");
+    const ws_show = getVarName("ws_show");
+
+
+    ////////////////////////////////////
+    // MAIN UI PANEL
+    ////////////////////////////////////
+
+    createMDCellWithUI(
+        "Watershed Segmentation",
+        `
+Select image:
+$(@bind ${sel_im} Select([nothing, image_keys...]))
+
+Output name:
+$(@bind ${ws_output_name} TextField(default="watershed_result"))
+
+Sigma:
+$(@bind ${ws_sigma} Slider(0:0.1:5, default=2.0, show_value=true))
+
+Tolerance:
+$(@bind ${ws_tol} Slider(0:0.0001:0.01, default=0.0002, show_value=true))
+
+Minimum area:
+$(@bind ${ws_min_area} Slider(1:1:100, default=2, show_value=true))
+
+Use mask:
+$(@bind ${ws_use_mask} PlutoUI.CheckBox())
+
+Use threshold:
+$(@bind ${ws_use_th} PlutoUI.CheckBox())
+`
+    );
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // THRESHOLD CONTROL
+    ////////////////////////////////////
+
+    createCellWithCode(`
+if ${ws_use_th}
+
+    md"""
+    **Threshold:**
+
+    $(@bind ${ws_th} Slider(0:0.01:1, default=0.5, show_value=true))
+    """
+
+else
+    nothing
+end
+    `);
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // MASK SELECTION
+    ////////////////////////////////////
+
+    createCellWithCode(`
+if ${ws_use_mask}
+
+    md"""
+    **Select mask:**
+
+    $(@bind ${ws_mask} Select([nothing, image_keys...]))
+    """
+
+else
+    nothing
+end
+    `);
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // 3D MODE SELECTION
+    ////////////////////////////////////
+
+    createCellWithCode(`
+if !isnothing(${sel_im}) &&
+   ndims(image_data[${sel_im}]) == 3
+
+    md"""
+    **3D processing mode:**
+
+    $(@bind ${ws_mode} Select([
+        :mode2D => "2D (slice by slice)",
+        :mode3D => "3D (full volume)"
+    ], default=:mode2D))
+    """
+
+else
+    nothing
+end
+    `);
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // 3D WINDOW CONTROL
+    ////////////////////////////////////
+
+    createCellWithCode(`
+if !isnothing(${sel_im}) &&
+   ndims(image_data[${sel_im}]) == 3 &&
+   ${ws_mode} == :mode3D
+
+    md"""
+    **Window (Z axis):**
+
+    $(@bind ${ws_window} Slider(1:2:15, default=3, show_value=true))
+    """
+
+else
+    nothing
+end
+    `);
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // PROCESSING + SAVE
+    ////////////////////////////////////
+
+    createCellWithCode(`
+
+begin
+
+    ${ws_key} = nothing
+
+    if !isnothing(${sel_im})
+
+        let
+
+            # -----------------------------
+            # Input image
+            # -----------------------------
+
+            img_tmp = image_data[${sel_im}]
+
+            if ndims(img_tmp) != 2 && ndims(img_tmp) != 3
+                throw(ArgumentError(
+                    "Watershed requires a 2D image or a 3D volume."
+                ))
+            end
+
+
+            # -----------------------------
+            # Output names
+            # -----------------------------
+
+            key = isempty(${ws_output_name}) ?
+                string(${sel_im}, "_watershed") :
+                ${ws_output_name}
+
+            label_key = key
+            rgb_key = string(key, "_rgb")
+
+
+            # -----------------------------
+            # Processing mode
+            # -----------------------------
+
+            mode_local = if ndims(img_tmp) == 2
+                :mode2D
+            else
+                ${ws_mode}
+            end
+
+
+            # -----------------------------
+            # Optional mask
+            # -----------------------------
+
+            mask_local = if ${ws_use_mask}
+
+                if isnothing(${ws_mask})
+                    error("Please select a mask image.")
+                end
+
+                mask_tmp = image_data[${ws_mask}]
+
+                if size(mask_tmp) != size(img_tmp)
+                    error(
+                        "Mask dimensions must match input image dimensions."
+                    )
+                end
+
+                mask_tmp
+
+            else
+                nothing
+            end
+
+
+            # -----------------------------
+            # Optional threshold
+            # -----------------------------
+
+            th_local = ${ws_use_th} ? ${ws_th} : nothing
+
+
+            # -----------------------------
+            # Apply Watershed
+            # -----------------------------
+
+            result_ws = if ndims(img_tmp) == 2
+
+                JIVECore.Process.imMaximumFinderWatershed(
+                    copy(img_tmp);
+                    sigma = ${ws_sigma},
+                    tol = ${ws_tol},
+                    minArea = ${ws_min_area},
+                    mask = mask_local,
+                    th = th_local
+                )
+
+            elseif mode_local == :mode2D
+
+                JIVECore.Process.imMaximumFinderWatershed(
+                    copy(img_tmp),
+                    :mode2D;
+                    sigma = ${ws_sigma},
+                    tol = ${ws_tol},
+                    minArea = ${ws_min_area},
+                    mask = mask_local,
+                    th = th_local
+                )
+
+            else
+
+                JIVECore.Process.imMaximumFinderWatershed(
+                    copy(img_tmp),
+                    :mode3D;
+                    window = ${ws_window},
+                    sigma = ${ws_sigma},
+                    tol = ${ws_tol},
+                    minArea = ${ws_min_area},
+                    mask = mask_local,
+                    th = th_local
+                )
+
+            end
+
+
+            # -----------------------------
+            # Store label image
+            # -----------------------------
+
+            image_data[label_key] = result_ws.labelFiltered
+
+            if !(label_key in image_keys)
+                push!(image_keys, label_key)
+            end
+
+
+            # -----------------------------
+            # Store RGB image
+            # -----------------------------
+
+            image_data[rgb_key] = result_ws.rgbLabels
+
+            if !(rgb_key in image_keys)
+                push!(image_keys, rgb_key)
+            end
+
+
+            # -----------------------------
+            # Save output key
+            # -----------------------------
+
+            global ${ws_key}
+            ${ws_key} = label_key
+
+            println("Watershed labels stored as: $(label_key)")
+            println("Watershed RGB image stored as: $(rgb_key)")
+
+        end
+
+    end
+
+end
+
+nothing
+
+    `);
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // VISUALIZATION CHECKBOX
+    ////////////////////////////////////
+
+    createMDCellWithUI(
+        `$(@bind ${ws_show} PlutoUI.CheckBox()) Show Watershed result`,
+        ""
+    );
+
+    await resolveAfterTimeout(300);
+
+
+    ////////////////////////////////////
+    // VISUALIZATION
+    ////////////////////////////////////
+
+    createCellWithCode(`
+
+    if ${ws_show} &&
+    !isnothing(${ws_key}) &&
+    haskey(image_data, string(${ws_key}, "_rgb"))
+
+        img_water = image_data[string(${ws_key}, "_rgb")]
+
+        if ndims(img_water) == 2
+
+            # Mostrar directamente la imagen RGB en Pluto
+            img_water
+
+        else
+
+            # Mostrar una sección del volumen 3D
+            md"""
+            **Z slice:**
+            $(@bind ws_z Slider(
+                1:size(img_water, 3),
+                default=cld(size(img_water, 3), 2),
+                show_value=true
+            ))
+            """
+
+            img_water[:, :, ws_z]
+
+        end
+
+    end
+
+    `);
+
+}),
+
+
         createMenuItem("Normalize", function () {}),
 
 
